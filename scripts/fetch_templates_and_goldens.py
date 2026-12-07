@@ -272,6 +272,23 @@ class chat_template:
                 prefix = self.try_raw_render([user_msg], add_generation_prompt=True)
                 full = self.try_raw_render([user_msg, tool_call_msg], add_generation_prompt=False)
 
+                # Strip what the template emits after an assistant turn (e.g. Phi-4's "<|im_end|>",
+                # Phi-4-mini's "<|end|><|endoftext|>"), so that the example does not close the system
+                # turn it gets inserted into. Keep in sync with chat-template.hpp.
+                sentinel = "<<minja_end_of_turn_sentinel>>"
+                rendered = self.try_raw_render([user_msg, {"role": "assistant", "content": sentinel}], add_generation_prompt=False)
+                sentinel_pos = rendered.rfind(sentinel)
+                end_of_turn = rendered[sentinel_pos + len(sentinel):] if sentinel_pos != -1 else ""
+                # Whitespace-only suffixes keep the previous behaviour.
+                if end_of_turn.strip(" \t\r\n") and full.endswith(end_of_turn):
+                    full = full[:-len(end_of_turn)]
+                else:
+                    eos_token = "<|endoftext|>"
+                    eos_pos_last = full.rfind(eos_token)
+                    if eos_pos_last != -1 and (eos_pos_last == len(full) - len(eos_token) or
+                            (full.endswith("\n") and eos_pos_last + len(eos_token) + 1 == len(full))):
+                        full = full[:eos_pos_last]
+
                 common_prefix_length = 0
                 for i in range(min(len(prefix), len(full))):
                     if prefix[i] != full[i]:

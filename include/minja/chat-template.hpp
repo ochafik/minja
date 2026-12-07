@@ -288,10 +288,30 @@ class chat_template {
                     inputs.add_generation_prompt = false;
                     full = apply(inputs);
                 }
-                auto eos_pos_last = full.rfind(eos_token_);
-                if (eos_pos_last == prefix.size() - eos_token_.size() ||
-                      (full[full.size() - 1] == '\n' && (eos_pos_last == full.size() - eos_token_.size() - 1))) {
-                    full = full.substr(0, eos_pos_last);
+                // Strip what the template emits after an assistant turn (e.g. Phi-4's
+                // "<|im_end|>", Phi-4-mini's "<|end|><|endoftext|>"), so that the example
+                // does not close the system turn it gets inserted into.
+                // Keep in sync with scripts/fetch_templates_and_goldens.py.
+                const std::string sentinel = "<<minja_end_of_turn_sentinel>>";
+                std::string end_of_turn;
+                {
+                    auto rendered = try_raw_render(json::array({user_msg, {{"role", "assistant"}, {"content", sentinel}}}), {}, false);
+                    auto sentinel_pos = rendered.rfind(sentinel);
+                    if (sentinel_pos != std::string::npos) {
+                        end_of_turn = rendered.substr(sentinel_pos + sentinel.size());
+                    }
+                }
+                // Whitespace-only suffixes keep the previous behaviour.
+                if (end_of_turn.find_first_not_of(" \t\r\n") != std::string::npos && full.size() >= end_of_turn.size() &&
+                      full.compare(full.size() - end_of_turn.size(), end_of_turn.size(), end_of_turn) == 0) {
+                    full = full.substr(0, full.size() - end_of_turn.size());
+                } else if (!eos_token_.empty() && !full.empty()) {
+                    auto eos_pos_last = full.rfind(eos_token_);
+                    if (eos_pos_last != std::string::npos &&
+                          (eos_pos_last == full.size() - eos_token_.size() ||
+                           (full[full.size() - 1] == '\n' && eos_pos_last + eos_token_.size() + 1 == full.size()))) {
+                        full = full.substr(0, eos_pos_last);
+                    }
                 }
                 size_t common_prefix_length = 0;
                 for (size_t i = 0; i < prefix.size() && i < full.size(); ++i) {

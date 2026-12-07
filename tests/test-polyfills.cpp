@@ -390,6 +390,61 @@ TEST(PolyfillTest, ToolPolyfill) {
 }
 
 #ifndef _WIN32
+// microsoft/phi-4: no native tool support, so tools and the tool call example are polyfilled into the system turn.
+#define TEMPLATE_PHI_4 \
+    "{% for message in messages %}{% if (message['role'] == 'system') %}" \
+    "{{'<|im_start|>system<|im_sep|>' + message['content'] + '<|im_end|>'}}" \
+    "{% elif (message['role'] == 'user') %}{{'<|im_start|>user<|im_sep|>' + message['content'] + '<|im_end|>'}}" \
+    "{% elif (message['role'] == 'assistant') %}{{'<|im_start|>assistant<|im_sep|>' + message['content'] + '<|im_end|>'}}" \
+    "{% endif %}{% endfor %}{% if add_generation_prompt %}{{ '<|im_start|>assistant<|im_sep|>' }}{% endif %}"
+
+// microsoft/Phi-4-mini-instruct: ends a non-generation render with the EOS token after <|end|>.
+#define TEMPLATE_PHI_4_MINI \
+    "{% for message in messages %}" \
+    "{% if message['role'] == 'system' and 'tools' in message and message['tools'] is not none %}" \
+    "{{ '<|' + message['role'] + '|>' + message['content'] + '<|tool|>' + message['tools'] + '<|/tool|>' + '<|end|>' }}" \
+    "{% else %}{{ '<|' + message['role'] + '|>' + message['content'] + '<|end|>' }}{% endif %}{% endfor %}" \
+    "{% if add_generation_prompt %}{{ '<|assistant|>' }}{% else %}{{ eos_token }}{% endif %}"
+
+static void expect_tool_call_example_keeps_system_turn_open(
+    const std::string & source, const std::string & eos_token,
+    const std::string & end_of_turn, const std::string & user_turn)
+{
+    chat_template tmpl(source, "", eos_token);
+
+    auto inputs = chat_template_inputs();
+    inputs.messages = json::array({message_user_text});
+    inputs.tools = json::array({special_function_tool});
+    auto prompt = tmpl.apply(inputs);
+
+    auto example_start = prompt.find("Example tool call syntax:");
+    auto user_start = prompt.find(user_turn);
+    ASSERT_NE(std::string::npos, example_start) << prompt;
+    ASSERT_NE(std::string::npos, user_start) << prompt;
+    ASSERT_LT(example_start, user_start) << prompt;
+
+    // The example must not carry the template's end-of-turn token: only the one closing the system turn.
+    auto system_tail = prompt.substr(example_start, user_start - example_start);
+    EXPECT_THAT(system_tail, testing::HasSubstr("\"tool_name\""));
+    size_t count = 0;
+    for (auto pos = system_tail.find(end_of_turn); pos != std::string::npos; pos = system_tail.find(end_of_turn, pos + 1)) {
+        ++count;
+    }
+    EXPECT_EQ(1u, count) << system_tail;
+    EXPECT_THAT(system_tail, testing::EndsWith(end_of_turn));
+    if (!eos_token.empty() && eos_token != end_of_turn) {
+        EXPECT_THAT(system_tail, testing::Not(testing::HasSubstr(eos_token)));
+    }
+}
+
+TEST(PolyfillTest, ToolCallExamplePhi4) {
+    expect_tool_call_example_keeps_system_turn_open(TEMPLATE_PHI_4, "<|im_end|>", "<|im_end|>", "<|im_start|>user<|im_sep|>");
+}
+
+TEST(PolyfillTest, ToolCallExamplePhi4Mini) {
+    expect_tool_call_example_keeps_system_turn_open(TEMPLATE_PHI_4_MINI, "<|endoftext|>", "<|end|>", "<|user|>");
+}
+
 TEST(ToolTest, DeepSeekR1) {
     chat_template tmpl(read_file("tests/deepseek-ai-DeepSeek-R1-Distill-Llama-70B.jinja"), "", "");
 
