@@ -463,7 +463,14 @@ public:
   std::string to_str() const {
     if (is_string()) return get<std::string>();
     if (is_number_integer()) return std::to_string(get<int64_t>());
-    if (is_number_float()) return std::to_string(get<double>());
+    if (is_number_float()) {
+      // Match Python's str(float): shortest round-trip repr ("0.1", "1e-07", "3.0"),
+      // as already used when printing a float with {{ x }}.
+      auto d = get<double>();
+      if (std::isnan(d)) return "nan";
+      if (std::isinf(d)) return d < 0 ? "-inf" : "inf";
+      return primitive_.dump();
+    }
     if (is_boolean()) return get<bool>() ? "True" : "False";
     if (is_null()) return "None";
     return dump();
