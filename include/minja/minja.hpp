@@ -111,7 +111,9 @@ private:
     auto string_quote = to_json ? '"' : '\'';
 
     if (is_null()) out << "null";
-    else if (array_) {
+    else if (array_ && array_->empty()) {
+      out << "[]";
+    } else if (array_) {
       out << "[";
       print_indent(level + 1);
       for (size_t i = 0; i < array_->size(); ++i) {
@@ -120,6 +122,8 @@ private:
       }
       print_indent(level);
       out << "]";
+    } else if (object_ && !callable_ && object_->empty()) {
+      out << "{}";
     } else if (object_) {
       out << "{";
       print_indent(level + 1);
