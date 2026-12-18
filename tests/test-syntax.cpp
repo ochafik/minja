@@ -666,3 +666,10 @@ TEST(SyntaxTest, NoneEquality) {
     EXPECT_EQ("False", render("{{ none == [1, 2, 3] }}", {}, {}));
     EXPECT_EQ("True", render("{{ none != [] }}", {}, {}));
 }
+
+TEST(SyntaxTest, FloatToString) {
+    json bindings = {{"a", 0.1}, {"b", 1e-07}, {"c", 3.0}, {"d", -10.5}, {"e", 1e20}};
+    EXPECT_EQ("0.1|1e-07|3.0|-10.5|1e+20", render("{{ a | string }}|{{ b | string }}|{{ c | string }}|{{ d | string }}|{{ e | string }}", bindings, {}));
+    EXPECT_EQ("x=0.1;y=1e-07", render("{{ 'x=' ~ a ~ ';y=' + b | string }}", bindings, {}));
+    EXPECT_EQ("0.1,3.0,1", render("{{ [a, c, 1] | join(',') }}", bindings, {}));
+}
