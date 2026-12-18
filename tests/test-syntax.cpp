@@ -666,3 +666,13 @@ TEST(SyntaxTest, NoneEquality) {
     EXPECT_EQ("False", render("{{ none == [1, 2, 3] }}", {}, {}));
     EXPECT_EQ("True", render("{{ none != [] }}", {}, {}));
 }
+
+TEST(SyntaxTest, TojsonIndentEmptyContainers) {
+    EXPECT_EQ("[]|{}", render("{{ [] | tojson(indent=2) }}|{{ {} | tojson(indent=2) }}", {}, {}));
+    EXPECT_EQ(
+        "{\n  \"properties\": {},\n  \"required\": []\n}",
+        render("{{ x | tojson(indent=2) }}", {{"x", json({{"properties", json::object()}, {"required", json::array()}})}}, {}));
+    EXPECT_EQ(
+        "[\n    [],\n    {}\n]",
+        render("{{ [[], {}] | tojson(indent=4) }}", {}, {}));
+}
